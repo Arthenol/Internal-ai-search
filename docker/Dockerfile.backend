@@ -1,0 +1,35 @@
+# Composer stage: install PHP dependencies without running project scripts
+FROM composer:2 AS composer
+WORKDIR /app
+COPY backend/composer.json backend/composer.lock* ./
+RUN composer install --no-interaction --no-dev --no-scripts --optimize-autoloader
+
+# PHP runtime stage
+FROM php:8.4-fpm
+WORKDIR /app
+
+# Install system dependencies and PHP extensions
+RUN apt-get update && apt-get install -y \
+    git \
+    curl \
+    unzip \
+    zip \
+    zlib1g-dev \
+    libzip-dev \
+    libpq-dev \
+    && docker-php-ext-install pdo_pgsql zip \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy composer binary and vendor from composer stage
+COPY --from=composer /usr/bin/composer /usr/bin/composer
+COPY --from=composer /app/vendor /app/vendor
+
+# Copy application code
+COPY backend/ .
+
+# Create required directories and set permissions
+RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache && chown -R www-data:www-data /app/storage /app/bootstrap/cache
+
+# Expose port and run
+EXPOSE 8000
+CMD ["php", "artisan", "serve", "--host=0.0.0.0"]
